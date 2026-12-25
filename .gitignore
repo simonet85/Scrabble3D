@@ -1,2 +1,4 @@
 dist/
 build-release/
+# Sortie de compilation Qt (qmake/make)
+/build/
