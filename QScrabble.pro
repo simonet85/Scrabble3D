@@ -12,12 +12,22 @@ SOURCES += \
         board.cpp \
         boardmodel.cpp \
         computemove.cpp \
+        coach.cpp \
+        coachmodel.cpp \
+        gamereview.cpp \
+        gameplay_hint.cpp \
+        gameplay_sanction.cpp \
+        gameplay_sheet.cpp \
+        frenchsupplement.cpp \
+        computelevel.cpp \
         cubemodel.cpp \
         dictionary.cpp \
+        dicimport.cpp \
         dictionarymodel.cpp \
         downloadmanager.cpp \
         gamecoursemodel.cpp \
         gameplay_network.cpp \
+        gameplay_coach.cpp \
         locmodel.cpp \
         move.cpp \
         main.cpp \
@@ -26,6 +36,7 @@ SOURCES += \
         network.cpp \
         playersmodel.cpp \
         rackmodel.cpp \
+        sound.cpp \
         remotegamesmodel.cpp \
         zip.c
 
@@ -33,9 +44,16 @@ HEADERS += \
         board.h \
         boardmodel.h \
         computemove.h \
+        coach.h \
+        coachmodel.h \
+        gamereview.h \
+        frenchsupplement.h \
+        serveraddress.h \
+        computelevel.h \
         configpath.h \
         cubemodel.h \
         dictionary.h \
+        dicimport.h \
         dictionarymodel.h \
         downloadmanager.h \
         gamecoursemodel.h \
@@ -47,6 +65,7 @@ HEADERS += \
         network.h \
         playersmodel.h \
         rackmodel.h \
+        sound.h \
         remotegamesmodel.h \
         version.h \
         zip.h
@@ -55,6 +74,9 @@ RESOURCES += \
         qml.qrc \
 
 TARGET = Scrabble3D
+
+win32: LIBS += -lwinmm # sound of the Scrabble (PlaySound)
+win32: LIBS += -ladvapi32 # API keys of the coach in the Credential Manager
 
 QML_IMPORT_NAME = Scrabble3D
 QML_IMPORT_MAJOR_VERSION = 4

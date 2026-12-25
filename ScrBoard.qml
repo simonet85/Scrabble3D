@@ -72,12 +72,12 @@ Item {
             implicitHeight: fieldSize
 
             pieceColor: aWhat == String.fromCharCode(0) //empty?
-                        ? config.colors.get(fieldtype).itemColor //use field color when empty
+                        ? config.fieldColor(fieldtype) //use field color when empty
                         : isPlaced && config.bColoredPlayers && (aCurrentMove - when) <= GamePlay.numberOfPlayers
-                          ? Qt.lighter(config.playercolors.get(who).itemColor, 1.75) //use (lighter) player color for the last move, if set in config
+                          ? Qt.lighter(config.playerColor(who), 1.75) //use (lighter) player color for the last move, if set in config
                           : when === aCurrentMove
-                            ? config.colors.get(8).itemColor //use (yellow) field color for non-empty squares
-                            : Qt.lighter(config.colors.get(8).itemColor) // ... but a bit lighter when removing is not possible
+                            ? config.fieldColor(8) //use (yellow) field color for non-empty squares
+                            : Qt.lighter(config.fieldColor(8)) // ... but a bit lighter when removing is not possible
 
             pieceLabel: aWhat
             pieceValue: value
@@ -86,20 +86,22 @@ Item {
             bonusCaption: bonusCaptions[fieldtype] ?? ""
             pieceIsStart: fieldtype === 0
             // white grid lines between the squares, like a printed board
-            border.color: isEmpty ? "#eef5ee" : Qt.darker(color, 1.15)
-            border.width: Math.max(1, Math.round(fieldSize * 0.035))
+            // a hint highlights the squares of the move it shows with a thick yellow frame
+            border.color: isHint ? "#ffcc00" : isEmpty ? "#eef5ee" : Qt.darker(color, 1.15)
+            border.width: isHint ? Math.max(3, Math.round(fieldSize * 0.12)) : Math.max(1, Math.round(fieldSize * 0.035))
+            z: isHint ? 1 : 0
             pieceShadow: (isPlaced && config.bColoredPlayers)
-                         ? config.playercolors.get(who).itemColor //colored shadow to show who placed a piece
+                         ? config.playerColor(who) //colored shadow to show who placed a piece
                          : "transparent"
 
-            bonusTop:    config.bMarkers && (bonustop > 0)    ? config.colors.get(bonustop).itemColor   : "transparent"
-            bonusBottom: config.bMarkers && (bonusbottom > 0) ? config.colors.get(bonusbottom).itemColor : "transparent"
+            bonusTop:    config.bMarkers && (bonustop > 0)    ? config.fieldColor(bonustop)   : "transparent"
+            bonusBottom: config.bMarkers && (bonusbottom > 0) ? config.fieldColor(bonusbottom) : "transparent"
             bonusLeft: config.ltr
-                ? config.bMarkers && (bonusleft > 0) ? config.colors.get(bonusleft).itemColor  : "transparent"
-                : config.bMarkers && (bonusright > 0) ? config.colors.get(bonusright).itemColor : "transparent"
+                ? config.bMarkers && (bonusleft > 0) ? config.fieldColor(bonusleft)  : "transparent"
+                : config.bMarkers && (bonusright > 0) ? config.fieldColor(bonusright) : "transparent"
             bonusRight: config.ltr
-                ? config.bMarkers && (bonusright > 0) ? config.colors.get(bonusright).itemColor : "transparent"
-                : config.bMarkers && (bonusleft > 0) ? config.colors.get(bonusleft).itemColor  : "transparent"
+                ? config.bMarkers && (bonusright > 0) ? config.fieldColor(bonusright) : "transparent"
+                : config.bMarkers && (bonusleft > 0) ? config.fieldColor(bonusleft)  : "transparent"
 
             ToolTip {
                 id: tipMeaning
@@ -121,11 +123,15 @@ Item {
                 keys: "scrPiece"
                 onEntered: (drag)=> {
                     rcPiece.border.color = Qt.darker(rcPiece.color)
+                    drag.source.dragTarget = "b" + index
                     drag.source.dragAccept = GamePlay.canDrop(index)
                 }
                 onExited: {
                     rcPiece.border.color = Qt.lighter(rcPiece.color)
-                    drag.source.dragAccept = false
+                    if (drag.source.dragTarget === "b" + index) {
+                        drag.source.dragTarget = ""
+                        drag.source.dragAccept = false
+                    }
                 }
                 onDropped: (drag)=> {
                     rcPiece.border.color = "transparent"
@@ -164,6 +170,7 @@ Item {
                             rackItem.y = p.y - fieldSize / 2
                             rackItem.z = Infinity
                             drag.target = rackItem
+                            rackItem.Drag.hotSpot = Qt.point(fieldSize / 2, fieldSize / 2) //piece is centred on the pointer
                             rackItem.Drag.active = true
                          }
                      }
@@ -191,28 +198,39 @@ Item {
             height: fieldSize
             border.color: Qt.darker(color)
             pieceColor: (!GamePlay.isLocalPlayer) || isExchange
-                            ? config.colors.get(0).itemColor //start
-                            : config.colors.get(8).itemColor //piece
+                            ? config.fieldColor(0) //start
+                            : config.fieldColor(8) //piece
             visible: isVisible //LetterState::lsRack
             pieceLabel: what
             pieceValue: value
             pieceIsJoker: isJoker
             pieceIsRandom: isRandom
             property bool dragAccept: false
+            property string dragTarget: "" //square or rack slot currently under the pointer; a late "exited"
+                                           //of the previous one must not cancel the "entered" of the next one
             property point dragStartedAt: Qt.point(0,0)
             Drag.active: maRack.drag.active
             Drag.keys: "scrPiece"
             DropArea {
                 keys: "scrPiece"
                 anchors.fill: parent
-                onEntered: (drag)=> { drag.source.dragAccept = true }
-                onExited: drag.source.dragAccept = false
+                onEntered: (drag)=> {
+                    drag.source.dragTarget = "r" + index
+                    drag.source.dragAccept = true
+                }
+                onExited: {
+                    if (drag.source.dragTarget === "r" + index) {
+                        drag.source.dragTarget = ""
+                        drag.source.dragAccept = false
+                    }
+                }
                 onDropped: (drag)=> GamePlay.dropLetterRack(drag.source.rackIndex, index)
             }
 
             MouseArea {
                 id: maRack
                 anchors.fill: parent
+                drag.threshold: 3 //the default (about 10-20 px) leaves the piece that far behind the pointer
                 cursorShape: drag.active ? (dragAccept ? Qt.DragLinkCursor : Qt.ClosedHandCursor) : Qt.ArrowCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onPressed: (mouse) => {
@@ -222,6 +240,9 @@ Item {
                     } else
                     if ((mouse.button === Qt.LeftButton) && GamePlay.canDrag()) {
                        drag.target = parent
+                       // the drop target is the square under the pointer, not under the piece's top-left
+                       // corner (default hotSpot): otherwise dragging right lands one square too early
+                       rcPiece.Drag.hotSpot = Qt.point(mouse.x, mouse.y)
                        rcPiece.dragStartedAt = Qt.point(rcPiece.x, rcPiece.y)
                        rcPiece.z = Infinity //topmost z-order
                     }
@@ -362,6 +383,17 @@ Item {
         }
         RackButton { act: acShuffleRack }
         RackButton { act: acRecallPieces }
+        Button {
+            id: btnHint
+            action: acHint
+            text: qsTr("Hint (%1)").arg(GamePlay.hintsLeft)
+            Layout.preferredHeight: fieldSize
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: GamePlay.hintsLeft > 0
+                          ? qsTr("Shows where a good move can be played, without playing it. A second hint in the same turn shows the word. Hints left in this game: %1.").arg(GamePlay.hintsLeft)
+                          : qsTr("No hint left in this game.")
+        }
         Button {
             action: acPassMove
             Layout.preferredHeight: fieldSize

@@ -21,6 +21,12 @@
 #include "remotegamesmodel.h"
 #include "configpath.h"
 #include "locmodel.h"
+#include "coachmodel.h"
+#include "gamereview.h"
+#include "computelevel.h"
+#include <QMap>
+#include <QPair>
+#include <QElapsedTimer>
 #include "dictionarymodel.h"
 #include "downloadmanager.h"
 
@@ -32,6 +38,9 @@ enum TimeControlType {tcNoLimit=0,
                       tcPerMove=1,
                       tcPerGame=2};
 
+class coach;
+class frenchsupplement;
+
 class GamePlay : public QObject
 {
     Q_OBJECT
@@ -40,6 +49,16 @@ class GamePlay : public QObject
     Q_PROPERTY(cubemodel* cubeModel READ cubeModel CONSTANT)
     Q_PROPERTY(rackmodel* rackModel READ rackModel CONSTANT)
     Q_PROPERTY(msgmodel* msgModel READ msgModel CONSTANT)
+    Q_PROPERTY(int hintsLeft READ hintsLeft NOTIFY hintChanged)
+    Q_PROPERTY(bool hintAvailable READ hintAvailable NOTIFY hintChanged)
+    Q_PROPERTY(int hintsPerGame READ hintsPerGame WRITE setHintsPerGame NOTIFY hintChanged)
+    Q_PROPERTY(bool reviewRecording READ reviewRecording WRITE setReviewRecording NOTIFY reviewChanged)
+    Q_PROPERTY(bool reviewAvailable READ reviewAvailable NOTIFY reviewChanged)
+    Q_PROPERTY(bool soundEnabled READ soundEnabled WRITE setSoundEnabled NOTIFY soundChanged)
+    Q_PROPERTY(int soundVolume READ soundVolume WRITE setSoundVolume NOTIFY soundChanged)
+    Q_PROPERTY(coachmodel* coachModel READ coachModel CONSTANT)
+    Q_PROPERTY(bool coachAutoAdvice READ coachAutoAdvice WRITE setCoachAutoAdvice NOTIFY coachAutoAdviceChanged)
+    Q_PROPERTY(QString coachServiceLabel READ coachServiceLabel NOTIFY coachServiceChanged)
     Q_PROPERTY(gamecoursemodel* gamecourseModel READ gamecourseModel CONSTANT)
     Q_PROPERTY(dictionarymodel* dicListModel READ dicListModel CONSTANT)
     Q_PROPERTY(locList* locListModel READ locListModel CONSTANT)
@@ -80,7 +99,13 @@ class GamePlay : public QObject
     Q_PROPERTY(bool isLocalPlayer READ getIsLocalPlayer NOTIFY isLocalPlayerChanged)
 
 signals:
+    void sanctionsChanged();
     void boardSizeChanged();
+    void coachAutoAdviceChanged();
+    void soundChanged();
+    void reviewChanged();
+    void hintChanged();
+    void coachServiceChanged();
     void isRunningChanged();
     void isComputingChanged();
     void isHistoryChanged();
@@ -117,11 +142,15 @@ public:
     explicit GamePlay(QQmlEngine *engine);
 
     Q_INVOKABLE void checkForUpdates();
+    Q_INVOKABLE void checkForUpdatesNow(); // asked by the user: says also when everything is up to date
+    bool m_bManualUpdateCheck = false;
+    int reapplyImportedWords(const QString &dictionaryFile); // after an update of the dictionary
     Q_INVOKABLE void runDemo();
 
     Q_INVOKABLE void localize(const QString fileName);
     Q_INVOKABLE bool deleteLocFile(const QString fileName) { return m_pLocListModel->deleteLocFile(fileName); };
-    Q_INVOKABLE void connect(QString name, QString password, QString email, QString country, QString city);
+    Q_INVOKABLE void connect(QString name, QString password, QString email, QString country, QString city, QString server);
+    Q_INVOKABLE QString systemCountry() const; // English name of the country of the system settings, "" if unknown
     Q_INVOKABLE void disconnect();
     Q_INVOKABLE void chat(QString aMessage);
 
@@ -149,6 +178,46 @@ public:
         emit onSend(network::nwLoadGame, m_pNetwork->localPlayerName(), "Name="+fileName);
     }
     Q_INVOKABLE void loadDictionary(const QString fileName, const QString categories) { m_pDictionary->loadDictionary(fileName, categories); }
+    // merges a word list (file url) into the dictionary file and reloads it; returns a short report
+    Q_INVOKABLE QString importWordList(const QString dictionaryFile, const QString wordListUrl, const QString categories);
+    // optional AI coach (needs the API key of the user): it advises, the dictionary decides
+    Q_INVOKABLE bool coachHasKey();
+    Q_INVOKABLE QString coachMaskedKey();
+    Q_INVOKABLE QString coachModelName();
+    Q_INVOKABLE QString coachProvider(); // "groq" or "anthropic"
+    Q_INVOKABLE QVariantMap coachInfo(const QString provider); // name, hasKey, masked, model, defaultModel
+    Q_INVOKABLE void coachSave(const QString provider, const QString key, const QString model); // an empty key keeps the saved one
+    Q_INVOKABLE void coachClearKey(const QString provider);
+    Q_INVOKABLE void coachExplain(); // explains the best moves for the current rack
+    Q_INVOKABLE void coachClearHistory();
+    // game review: the best move of each turn of the human players is recorded and compared at the end
+    bool reviewRecording();
+    void setReviewRecording(bool on);
+    bool reviewAvailable();
+    Q_INVOKABLE void gameReview();
+    // hint: shows where a good move can be played without playing it (first hint of a turn: the place; second: the word)
+    Q_INVOKABLE void hint();
+    int hintsPerGame();
+    void setHintsPerGame(int count);
+    int hintsLeft();
+    bool hintAvailable();
+    bool soundEnabled();
+    void setSoundEnabled(bool on);
+    int soundVolume();
+    void setSoundVolume(int percent);
+    Q_INVOKABLE void testSound(); // plays the jingle of the Scrabble, whatever the setting
+    bool coachAutoAdvice();
+    void setCoachAutoAdvice(bool on);
+    QString coachServiceLabel(); // "Groq - openai/gpt-oss-120b"
+    Q_INVOKABLE void coachDefine();  // short definitions of the words of the last move
+    Q_INVOKABLE bool canResign(); // two players, at least one move; in network games when the whole group can handle it
+    Q_INVOKABLE bool networkFeaturesAvailable(); // all players of the network group know the resignation and the draw
+    void finishResign(uint nLoser);           // final scores of FISF 4.11 and end of the game
+    Q_INVOKABLE void resign(); // FISF 4.11: "J'abandonne", opponent has to agree
+    Q_INVOKABLE void sanction(int player, const QString &reason); // FISF 6.4: graded sanction of an infraction
+    Q_INVOKABLE QString nextSanction(int player);  // what the next infraction of the player leads to
+    Q_INVOKABLE bool canSanction();
+    Q_INVOKABLE bool exportMatchSheet(const QUrl &fileUrl); // FISF 1.1.5 and 5.3: PDF, CSV or HTML by suffix
     Q_INVOKABLE void deleteDictionary(const QString fileName) { m_pDicListModel->deleteDic(fileName); }
     Q_INVOKABLE void setCategoryChecked(const QString catName, const bool isChecked, const bool doReset = false)
         { m_pDictionary->setCategoryChecked(catName,isChecked);
@@ -183,6 +252,7 @@ public:
     boardmodel *boardModel() { return m_pBoardModel; }
     cubemodel *cubeModel() { return m_pCubeModel; }
     msgmodel *msgModel() { return m_pMsgModel; }
+    coachmodel *coachModel() { return m_pCoachModel; }
     gamecoursemodel *gamecourseModel() { return m_pGameCourseModel; }
     dictionarymodel *dicListModel() { return m_pDicListModel; }
     locList *locListModel() { return m_pLocListModel; }
@@ -228,6 +298,7 @@ public slots:
     void doNetworkGameResult(int oldRating, int newRating);
     void doNetworkChallengeMove(QString aSender);
     void doNetworkChallengeResult(QVariantMap aMsg);
+    void doNetworkResign(QVariantMap aMsg);
     void doNetworkSyncChallengeWord();
 
     void doDictionaryLoadingFinished(QString aFileName);
@@ -265,7 +336,10 @@ private:
     QString getPlacedWords();
     bool getPlacedValid();
     int getExchangeCount() { return m_pRackModel->exchangeNumber(); }
-    bool getCanExchange() { return m_lBag.count() >= m_pRackModel->rackSize(); } // rule 3.3: at least 7 tiles in the bag
+    bool getCanExchange(); // rule 3.3: at least 7 tiles in the bag; rule 5.1.3: not when an opponent is out of time
+    bool playerOutOfTime(int nPlayer);        // time control per game: the player has used all of the time
+    QSet<int> m_outOfTimeTold;                // players told that they are out of time in this game
+    void autoPassOutOfTime(int nMove);        // the out of time player passes once the challenge period is over
     bool canEditRack() { return m_bIsRunning && !m_bIsHistory && !m_bIsComputing && getIsLocalPlayer(); }
     void doComputeMove();
     void resetPieces(); //removeLetter(*)
@@ -314,6 +388,65 @@ private:
     uint m_nWordCheckPenalty;                 // penalty when challenge was wrong
     int m_nWordCheckBonus;                    // bonus for correct objection
     int m_nScrabbleBonus;                     // bonus when all pieces are placed, usually 50
+    int m_nScrabbleExtraBonus = 0;            // extra bonus per piece placed beyond 7 when all are placed (FISF 3.1.2c, original formulas)
+    bool m_bWordCheckPerWord = false;         // challenge penalty is given per challenged word instead of per move (FISF 3.5.3)
+    coach *m_pCoach = nullptr;
+    bool m_bCoachBusy = false;
+    coachmodel *m_pCoachModel = nullptr;
+    QMap<int, QPair<int, QString>> m_turnBest; // move number -> best score possible and its word
+    bool m_bReviewDone = false;
+    void recordTurnBest();          // after a computation of the moves of the current turn
+    void recordTurnBestSilently();  // computes and records without showing anything
+    void scheduleTurnBest();
+    void scheduleGameReview();
+    void runGameReview(const bool manual);
+    QList<gamereview::MoveRecord> reviewRecords();
+    int m_nCoachRow = -1;         // row of the history that waits for the answer
+    QElapsedTimer m_CoachTimer;
+    coach *coachClient();
+    bool coachReady(const bool silent); // key, agreement, no request in progress
+    void coachBegin(const QString &kind, const QString &question); // adds the row of the history
+    void coachExplainImpl(const bool automatic);
+    void scheduleCoachAdvice();
+    void coachAdviceWhenFree(const int turn, const int attempt);
+    QString coachBoardText();
+    int m_nComputerLevel = 3;                 // computelevel::Level of the computer player (3 = Master)
+    int chooseComputerMove(int level = -1);   // index (0-based) of the move to play among the computed ones, -1 if none; level -1 = the level of the computer
+    bool m_bMasterDefense = true;             // the Master avoids opening premium word squares to the opponent
+    computelevel::BoardView boardView();      // the 2D board as seen by the defense (empty view for a 3D board)
+    double defensePenalty(const sharedMove &aMove, const computelevel::BoardView &view); // points the move gives away
+    int m_nHintsUsed = 0;                     // hints used in this game
+    int m_nHintTurn = -1;                     // turn of the last hint
+    int m_nHintLevel = 0;                     // 1 = place shown, 2 = word shown
+    struct HintMove {                         // the move shown by the hints of the current turn
+        QString word;
+        int value = 0;
+        int tiles = 0;
+        bool vertical = false;
+        QString where;                        // first tile, e.g. "H4"
+        QList<Point3D> squares;
+    };
+    HintMove m_hintMove;
+    int m_nCheckedWords = 0;                  // number of words of the last doCheckWords()
+    int m_nUnknownWords = 0;                  // number of those words not accepted
+    int scrabbleBonusFor(const int nPlaced) const;
+    int wordCount(const sharedMove &aMove) const;
+    QString matchSheet() const;               // two player result with the difference limited to 100 points (FISF 5.3)
+    struct JokerEntry { int move = 0; int player = 0; QString letter; QString word; QString square; };
+    QList<JokerEntry> m_lJokers;              // jokers of this game and the letter each one stands for (FISF 3.1.4)
+    void announceJokers();                    // called for a move that has been placed
+    QString jokerSheet() const;               // the jokers of the game, for the end of game report
+    struct SanctionEntry { int move = 0; int player = 0; QString reason; int level = 0; int points = 0; };
+    QList<int> m_nInfractions;                // infractions per player in this game (FISF 6.4)
+    QList<SanctionEntry> m_lSanctions;        // sanctions of this game, for the match sheet
+    QString sanctionText(int level) const;
+    struct SheetRow { int number = 0; int player = -1; QString word; int value = 0; int total = 0; };
+    struct SheetData { QList<SheetRow> rows; QStringList names; QList<int> scores; QList<int> adjustments;
+                       QStringList jokers; QStringList winners; int difference = -1; bool finished = false; };
+    SheetData sheetData();
+    QString matchSheetCsv();
+    QString matchSheetHtml();
+    QString drawFirstPlayer(const QVariantList &aLetterList, long nSeed); // FISF 2.1; reorders m_lPlayerNames
     bool m_bIsCLABBERS;                       // FEATURE: gameplay: whether CLABBER variant is allowed
     uint m_nPerformance;                      // absolute value: 0 = always the best word; >0 = randomly picked => doComputeMove()
     QList<sharedMove> m_pMoves;
@@ -361,6 +494,7 @@ private:
     DownloadManager *m_pDownloadManager;
 
     QTranslator *m_pTranslator;
+    QTranslator *m_pFrenchSupplement; // texts added after the downloaded translations were written
     QQmlEngine *m_pEngine;
     network *m_pNetwork;
 };

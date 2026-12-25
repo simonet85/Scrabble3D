@@ -7,6 +7,8 @@ ColumnLayout {
     property alias messages: messages
     property alias cube: cube
 
+    function showCoach() { footerBar.setCurrentIndex(5) } // the Coach tab, called when the coach is asked
+
     anchors.fill: parent
 
     component LongMenuItem: MenuItem {
@@ -104,6 +106,7 @@ ColumnLayout {
         ScrMessages { id: messages }
         ScrGameCourse { id: statistics }
         ScrPlayers { id: players; visible: GamePlay.isConnected }
+        ScrCoachPanel { id: coachPanel }
     }
     RoundButton {
         id: actionButton
@@ -140,12 +143,21 @@ ColumnLayout {
             LongMenuItem { action: acRecallPieces }
             LongMenuItem { action: acCambioSecco }
             LongMenuItem { action: acChallenge }
+            LongMenuItem { action: acResign }
+            LongMenuItem { action: acSanction }
+            LongMenuItem { action: acExportSheet }
+            LongMenuItem { action: acCoachExplain }
+            LongMenuItem { action: acCoachDefine }
+            LongMenuItem { action: acGameReview }
+            LongMenuItem { action: acHint }
             LongMenuItem { action: acComputeMove }
             MenuSeparator { }
             LongMenuItem { action: acLoadGame }
             LongMenuItem { action: acSaveGame }
             MenuSeparator { }
             LongMenuItem { action: acDictionary }
+            LongMenuItem { action: acImportWords }
+            LongMenuItem { action: acCoachConfig }
             LongMenuItem { action: acNetwork; icon.source: "" }
 
             MenuSeparator { }
@@ -160,6 +172,7 @@ ColumnLayout {
                 RadioButton { id: miLandscapeView; action: acLandscapeView }
                 RadioButton { action: acPortraitView }
             }
+            LongMenuItem { action: acUpdate }
             LongMenuItem { action: acAbout }
             MenuSeparator { }
             LongMenuItem { action: acExit }
@@ -169,8 +182,10 @@ ColumnLayout {
         id: footerBar
         Layout.fillWidth: true
         currentIndex: swipeView.currentIndex
-        onCurrentIndexChanged:
+        onCurrentIndexChanged: {
             if (currentIndex === 2) messages.newMessage = false
+            if (currentIndex === 5) coachPanel.newEntry = false
+        }
         TabButton {
             text: qsTr("Board")
             width: contentItem.implicitWidth + leftPadding + rightPadding
@@ -205,6 +220,20 @@ ColumnLayout {
             width: contentItem.implicitWidth + leftPadding + rightPadding
             visible: GamePlay.isConnected
             onVisibleChanged: visible ? footerBar.setCurrentIndex(4) : footerBar.setCurrentIndex(0)
+        }
+        TabButton {
+            text: qsTr("Coach")
+            width: contentItem.implicitWidth + leftPadding + 2*rightPadding
+            indicator: Rectangle { // red dot when the coach has something new
+                property int size: 5
+                width: size; height: size; radius: size
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.rightMargin: 2
+                anchors.topMargin: 2
+                color: "#FF0000"
+                visible: coachPanel.newEntry && footerBar.currentIndex !== 5
+            }
         }
     }
     ScrStatusbar { id: footerBarPt }

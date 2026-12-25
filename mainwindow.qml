@@ -228,6 +228,61 @@ ApplicationWindow {
         }
     }
     Action {
+        id: acImportWords
+        text: qsTr("Import word list...")
+        enabled: !GamePlay.isConnected
+        onTriggered: importWordsDialog.open()
+    }
+    Action {
+        id: acCoachExplain
+        text: qsTr("Coach: explain the best moves")
+        enabled: GamePlay.isRunning && !GamePlay.isConnected && !GamePlay.isComputing
+        onTriggered: { main.showCoach(); GamePlay.coachExplain() }
+    }
+    Action {
+        id: acCoachDefine
+        text: qsTr("Coach: define the last words")
+        enabled: GamePlay.isRunning && !GamePlay.isConnected
+        onTriggered: { main.showCoach(); GamePlay.coachDefine() }
+    }
+    Action {
+        id: acHint
+        text: qsTr("Hint")
+        enabled: GamePlay.isRunning && GamePlay.isLocalPlayer && GamePlay.hintAvailable
+        onTriggered: GamePlay.hint()
+    }
+    Action {
+        id: acGameReview
+        text: qsTr("Game review")
+        enabled: !GamePlay.isRunning && GamePlay.reviewAvailable
+        onTriggered: { main.showCoach(); GamePlay.gameReview() }
+    }
+    Action {
+        id: acCoachConfig
+        text: qsTr("AI coach...")
+        onTriggered: coachDialog.open()
+    }
+    Action {
+        id: acResign
+        text: qsTr("Resign")
+        // the properties make the binding re-evaluate; canResign() alone has no change signal
+        enabled: GamePlay.isRunning && GamePlay.currentMove >= 0 && GamePlay.numberOfPlayers >= 0
+                 && GamePlay.canResign()
+        onTriggered: GamePlay.resign()
+    }
+    Action {
+        id: acSanction
+        text: qsTr("Sanction...")
+        enabled: GamePlay.isRunning && !GamePlay.isConnected && GamePlay.numberOfPlayers >= 2
+        onTriggered: sanctionDialog.open()
+    }
+    Action {
+        id: acExportSheet
+        text: qsTr("Export match sheet...")
+        enabled: GamePlay.isInitialized && GamePlay.currentMove > 0
+        onTriggered: sheetDialog.open()
+    }
+    Action {
         id: acDictionary
         text: qsTr("Word Search")
         enabled: !GamePlay.isConnected || !GamePlay.isRunning
@@ -249,8 +304,9 @@ ApplicationWindow {
     }
     Action {
         id: acUpdate
-        text: "Check for updates" // testing only
-        onTriggered: GamePlay.checkForUpdates()
+        text: qsTr("Check for updates")
+        enabled: !GamePlay.isConnected
+        onTriggered: GamePlay.checkForUpdatesNow()
     }
     Action {
         id: acDemo
@@ -275,10 +331,32 @@ ApplicationWindow {
                         ? doLoad(file)
                         : GamePlay.saveGame(file)}
 
+    FileDialog {
+        id: sheetDialog
+        title: qsTr("Export the match sheet")
+        folder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        nameFilters: [qsTr("PDF document (*.pdf)"), qsTr("Spreadsheet (*.csv)"), qsTr("Web page (*.html)")]
+        defaultSuffix: "pdf"
+        fileMode: FileDialog.SaveFile
+        onAccepted: GamePlay.exportMatchSheet(file)
+    }
+
+    FileDialog {
+        id: importWordsDialog
+        title: qsTr("Import a word list into the dictionary")
+        folder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        nameFilters: [qsTr("Word lists (*.txt *.csv *.lst)"), qsTr("All files (*)")]
+        fileMode: FileDialog.OpenFile
+        onAccepted: GamePlay.importWordList(config.dictionaryFile, file,
+                                            config.getConfigData(false)["categories"] ?? "")
+    }
+
     ScrDefaults    { id: defaults }
     ScrNewGame     { id: newgame }
     ScrWordSearch  { id: dictionary }
     ScrNetwork     { id: network }
+    ScrCoach       { id: coachDialog }
+    ScrSanction    { id: sanctionDialog }
     ScrAbout       { id: about }
     ScrRemoteGames { id: remotegames}
     ScrConfig      { id: config } //needs to come last trigger system palette change

@@ -11,6 +11,7 @@ GridLayout {
     onDefaultLetterSetChanged: {
         sbPasses.value = defaults.languages[defaultLetterSet].numberOfPasses
         sbBingo.value = defaults.languages[defaultLetterSet].scrabbleBonus
+        sbBingoExtra.value = defaults.languages[defaultLetterSet].scrabbleExtraBonus ?? 0
         sbGameEnd.value = defaults.languages[defaultLetterSet].endBonus
         cbAddLetters.checked = defaults.languages[defaultLetterSet].addLetters
         cbSubtractLetters.checked = defaults.languages[defaultLetterSet].subtractLetters
@@ -21,13 +22,14 @@ GridLayout {
 
     property alias sbPasses: sbPasses
     property alias sbBingo: sbBingo
+    property alias sbBingoExtra: sbBingoExtra
     property alias sbGameEnd: sbGameEnd
     property alias cbAddLetters: cbAddLetters
     property alias cbSubtractLetters: cbSubtractLetters
     property alias sbJokerPenalty: sbJokerPenalty
     property alias cbChangeIsPass: cbChangeIsPass
     property alias cbCambioSecco: cbCambioSecco
-    property alias slPerformance: slPerformance
+    property alias cbLevel: cbLevel
 
     ColorLabel {
         id: lbPasses
@@ -63,6 +65,23 @@ GridLayout {
             onValueChanged: config.bingoBonus = value
         }
         InfoTip { tiptext: qsTr("The 'bingo' bonus when all tiles from the rack are placed at once") }
+    }
+
+    ColorLabel {
+        id: lbBingoExtra
+        Layout.leftMargin: 8
+        Layout.alignment: Qt.AlignRight
+        text: qsTr("Extra bonus per additional tile:")
+    }
+    RowLayout {
+        ColorSpinBox {
+            id: sbBingoExtra
+            from: 0
+            to: 999
+            value: 0
+            onValueChanged: config.bingoExtraBonus = value
+        }
+        InfoTip { tiptext: qsTr("Original formulas with more than 7 tiles on the rack: each tile beyond the seventh adds this bonus to the 'bingo' bonus") }
     }
 
     ColorLabel {
@@ -143,27 +162,38 @@ GridLayout {
     ColorLabel {
         Layout.leftMargin: 8
         Layout.topMargin: 16
-        text: qsTr("Computer performance:")
+        text: qsTr("Hints per game:")
     }
     RowLayout {
         Layout.columnSpan: 2
         Layout.leftMargin: 16
-        Slider {
-            id: slPerformance
+        Layout.topMargin: 16
+        ColorSpinBox {
             from: 0
-            to: 10
-            value: 10
-            stepSize: 1
-            snapMode: Slider.SnapAlways
-            onValueChanged: {
-                config.performance = 10 - value
-                slLabel.text = 100 - config.performance * 5 + " %"
-            }
+            to: 20
+            value: GamePlay.hintsPerGame
+            onValueModified: GamePlay.hintsPerGame = value
         }
-        ColorLabel {
-            id: slLabel
-            text: "100 %"
+        InfoTip { tiptext: qsTr("How many times the Hint button can be used in a game. The first hint of a turn shows where a good move can be played, a second one shows the word. 0 turns the button off.") }
+    }
+
+    ColorLabel {
+        Layout.leftMargin: 8
+        Layout.topMargin: 16
+        text: qsTr("Computer level:")
+    }
+    RowLayout {
+        Layout.columnSpan: 2
+        Layout.leftMargin: 16
+        ColorComboBox {
+            id: cbLevel
+            Layout.minimumWidth: 160
+            model: [qsTr("Beginner"), qsTr("Intermediate"), qsTr("Advanced"), qsTr("Master")]
+            currentIndex: 3
+            onCurrentIndexChanged: config.computerLevel = currentIndex
         }
-        InfoTip { tiptext: qsTr("Constrains the computing performance by picking a random result out of the best moves") }
+        InfoTip {
+            tiptext: qsTr("Beginner: plays ordinary moves\nIntermediate: plays one of the best moves\nAdvanced: also thinks about the pieces it keeps\nMaster: best balance between points and the pieces kept")
+        }
     }
 }

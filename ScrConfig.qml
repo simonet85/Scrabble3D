@@ -27,19 +27,21 @@ Window {
     property int timeControlValue: 10 // ConfigTime::rbNoLimit/rbPerMove/rbPerGame
 
     property int bingoBonus: 50 // ConfigRules::sbBingo
+    property int bingoExtraBonus: 0 // ConfigRules::sbBingoExtra
     property int gameEndBonus: 0 // ConfigRules::sbGameEnd
     property bool addLetters: true // ConfigRules::sbGameEnd
     property bool subtractLetters: true // ConfigRules::sbGameEnd
     property int jokerPenalty: 0 // ConfigRules::sbJokerPanelty
     property bool changeIsPass: false // ConfigRules::cbChangeIsPass
     property bool cambiosecco: false // ConfigRules::cbCambioSecco
-    property int performance: 0 // ConfigRules::slPerformance
+    property int computerLevel: 3 // ConfigRules::cbLevel: 0 = Beginner ... 3 = Master
 
     property int wordCheckMode: 0 // ConfigWordCheck::rbTakeback = 0, rbPoll = 1, rbChallenge = 2
     property int wordCheckPeriod: 10 // ConfigWordCheck::sbPeriod.value
     property int wordCheckPenalty: 10 // ConfigWordCheck::sbPenalty.value
     property int wordCheckBonus: 0 // ConfigWordCheck::sbBonus.value
     property bool clabbers: false // ConfigWordCheck::cbClabbers
+    property bool wordCheckPerWord: false // ConfigWordCheck::cbPerWord
 
     property bool canbuytime: false // ConfigTimeControl::rbGameEnd/rbPenalty
     property int buytimecount: 0 // ConfigTimeControl::sbPenaltyCount
@@ -48,6 +50,14 @@ Window {
 
     property alias colors: scrColors
     property alias playercolors: scrPlayerColors
+    // the colours may be read before Component.onCompleted has filled the models: a neutral colour until then;
+    // reading count makes the bindings update once the models are filled
+    function fieldColor(index) {
+        return (index >= 0 && index < scrColors.count) ? scrColors.get(index).itemColor : "#d8d8d8"
+    }
+    function playerColor(index) {
+        return (index >= 0 && index < scrPlayerColors.count) ? scrPlayerColors.get(index).itemColor : "#d8d8d8"
+    }
     property var board: []
 
     property alias myPalette: myPalette
@@ -55,6 +65,7 @@ Window {
     property string boardName: configBoard.boardName
     property string lettersetName: configLetter.getLetterSetName()
     property string dictionaryName: configDictionary.dictionaryName
+    property string dictionaryFile: configDictionary.dictionaryFile
     Component.onCompleted: {
         //fill color names with random color values and reset later to the default
         var cNames = [qsTr("Start"), qsTr("Default"), qsTr("2x letter"), qsTr(
@@ -116,6 +127,7 @@ Window {
         configData["sbPenalty"] = configWordCheck.sbPenalty.value
         configData["sbBonus"] = configWordCheck.sbBonus.value
         configData["cbClabbers"] = configWordCheck.cbClabbers.checked
+        configData["cbPerWord"] = configWordCheck.cbPerWord.checked
         //configTime
         configData["rbNoLimit"] = configTime.rbNoLimit.checked
         configData["rbPerMove"] = configTime.rbPerMove.checked
@@ -130,13 +142,14 @@ Window {
         //configRules
         configData["sbPasses"] = configRules.sbPasses.value
         configData["sbBingo"] = configRules.sbBingo.value
+        configData["sbBingoExtra"] = configRules.sbBingoExtra.value
         configData["sbGameEnd"] = configRules.sbGameEnd.value
         configData["sbJokerPenalty"] = configRules.sbJokerPenalty.value
         configData["cbAddLetters"] = configRules.cbAddLetters.checked
         configData["cbSubtractLetters"] = configRules.cbSubtractLetters.checked
         configData["cbChangeIsPass"] = configRules.cbChangeIsPass.checked
         configData["cbCambioSecco"] = configRules.cbCambioSecco.checked
-        configData["slPerformance"] = configRules.slPerformance.value
+        configData["cbLevel"] = configRules.cbLevel.currentIndex
 
         //dictionary
         configData["dictionary"] = configDictionary.dictionaryFile
@@ -202,7 +215,7 @@ Window {
 
         //letters
         configLetter.cbLetterSet.currentIndex = -1
-        configLetter.cbLetterSet.currentIndex = getConfigValue("cbLetterSet", 0)
+        configLetter.cbLetterSet.currentIndex = getConfigValue("cbLetterSet", 2) //2 = French (default)
         //load letter set before dictionary to suppress warning of different letter sets
         if (configLetter.cbLetterSet.currentIndex === -1) {
             var aLetters = []
@@ -221,16 +234,18 @@ Window {
 
         //configWordCheck
         configWordCheck.rbTakeback.checked = getConfigValue("rbTakeback",
-                                                            "true") === "true"
+                                                            "false") === "true" //French default: challenge
         configWordCheck.rbPoll.checked = getConfigValue("rbPoll",
                                                         "false") === "true"
         configWordCheck.rbChallenge.checked = getConfigValue("rbChallenge",
-                                                             "false") === "true"
-        configWordCheck.sbPeriod.value = getConfigValue("sbPeriod", 10)
-        configWordCheck.sbPenalty.value = getConfigValue("sbPenalty", 10)
+                                                             "true") === "true" //French default (FISF 3.5)
+        configWordCheck.sbPeriod.value = getConfigValue("sbPeriod", 20)
+        configWordCheck.sbPenalty.value = getConfigValue("sbPenalty", 5) //FISF 3.5.3
         configWordCheck.sbBonus.value = getConfigValue("sbBonus", 0)
         configWordCheck.cbClabbers.checked = getConfigValue("cbClabbers",
                                                             "false") === "true"
+        configWordCheck.cbPerWord.checked = getConfigValue("cbPerWord",
+                                                           "true") === "true" //French default (FISF 3.5.3)
 
         //time
         configTime.rbNoLimit.checked = getConfigValue("rbNoLimit",
@@ -253,6 +268,7 @@ Window {
         //rules
         configRules.sbPasses.value = getConfigValue("sbPasses", 3)
         configRules.sbBingo.value = getConfigValue("sbBingo", 50)
+        configRules.sbBingoExtra.value = getConfigValue("sbBingoExtra", 25) //French default (FISF 3.1.2c)
         configRules.sbGameEnd.value = getConfigValue("sbGameEnd", 0)
         configRules.sbJokerPenalty.value = getConfigValue("sbJokerPenalty", 0)
         configRules.cbAddLetters.checked = getConfigValue("cbAddLetters",
@@ -263,10 +279,10 @@ Window {
                                                             "false") === "true"
         configRules.cbCambioSecco.checked = getConfigValue("cbCambioSecco",
                                                            "false") === "true"
-        configRules.slPerformance.value = getConfigValue("slPerformance", 10)
+        configRules.cbLevel.currentIndex = Number(configData["cbLevel"] ?? 3)
 
         // dictionary
-        var aFileName = getConfigValue("dictionary", "")
+        var aFileName = getConfigValue("dictionary", "francais.dic") //French by default
         var aCategories = getConfigValue("categories", "")
         if (aFileName !== configDictionary.dictionaryFile)
             GamePlay.loadDictionary(aFileName, aCategories)

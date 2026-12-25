@@ -1,10 +1,26 @@
 #include "gameplay.h"
 
+#include "serveraddress.h"
+
 #include <QMessageBox>
 #include <QCheckBox>
+#include <QLocale>
 
-void GamePlay::connect(QString name, QString password, QString email, QString country, QString city)
+QString GamePlay::systemCountry() const
 {
+    const QLocale locale = QLocale::system();
+    if (locale.territory() == QLocale::AnyTerritory)
+        return QString();
+    return QLocale::territoryToString(locale.territory()); // English name, as in the country list
+}
+
+void GamePlay::connect(QString name, QString password, QString email, QString country, QString city, QString server)
+{
+    const serveraddress::Address address = serveraddress::parse(server);
+    if (!address.valid) {
+        addMessage(tr("Invalid server address: %1").arg(server));
+        return;
+    }
     addMessage(tr("Connecting to game server..."));
 
     m_pNetwork = new network(this, name, password, email, country, city, m_pLocListModel->currentLang());
@@ -50,6 +66,8 @@ void GamePlay::connect(QString name, QString password, QString email, QString co
     // 5. if wcPoll checkMove() and challengeWord() are sent later
     QObject::connect(m_pNetwork, SIGNAL(onNextPlayer(QVariantMap)),
                      this, SLOT(doNetworkNextPlayer(QVariantMap)));
+    QObject::connect(m_pNetwork, SIGNAL(onResign(QVariantMap)),
+                     this, SLOT(doNetworkResign(QVariantMap)));
     QObject::connect(m_pNetwork, SIGNAL(onCambioSecco()),
                      this, SLOT(doCambioSecco()));
     QObject::connect(m_pNetwork, SIGNAL(onChallengeMove(QString)),
@@ -66,8 +84,9 @@ void GamePlay::connect(QString name, QString password, QString email, QString co
     QObject::connect(this, SIGNAL(onSend(network::MessageType,QString,QString)),
                      m_pNetwork, SLOT(doSend(network::MessageType,QString,QString)));
 
-    //TODO: network: make server variable
-    m_pNetwork->connect("scrabble3d.ignorelist.com",5001);
+    m_pNetwork->connect(address.host, address.port, address.encrypted);
+    if (address.encrypted)
+        addMessage(tr("Encrypted connection (TLS) requested."));
 
     m_bIsRunning = false; // cancel running game
     emit isRunningChanged();
@@ -217,6 +236,8 @@ void GamePlay::syncNewGame(QVariantMap aConfig)
 
     //seed for equal randomization
     configData.append("seed="+QString::number(time(0)));
+    // FISF 2.1: the letter draw decides who starts, when every client of the group can do it
+    configData.append(QStringLiteral("drawFirst=") + (networkFeaturesAvailable() ? "true" : "false"));
     //share with group
     emit onSend(network::nwSyncNewGame, "group", configData.join("\a"));
 }
@@ -285,11 +306,14 @@ void GamePlay::doNetworkChallengeResult(QVariantMap aMsg)
     if (aMsg["Result"].toBool()) {
         int i = m_lPlayerNames.indexOf(sChallengePlayer);
         if (i > -1) {
-            if (m_nWordCheckPenalty > 0) {
-                m_pGameCourseModel->addBonus(i, -m_nWordCheckPenalty);
+            const int nPenalty = (m_bWordCheckPerWord && m_pMoves.count() > 1)
+                                     ? m_nWordCheckPenalty * wordCount(m_pMoves[m_pMoves.count()-2])
+                                     : m_nWordCheckPenalty;
+            if (nPenalty > 0) {
+                m_pGameCourseModel->addBonus(i, -nPenalty);
                 m_pMsgModel->addMessage(tr("%1 illegitimately challenged the last move and receives a penalty of %2 points.")
                                             .arg(sChallengePlayer)
-                                            .arg(m_nWordCheckPenalty));
+                                            .arg(nPenalty));
             } else
                 m_pMsgModel->addMessage(tr("%1 illegitimately challenged the last move.")
                                             .arg(sChallengePlayer));
@@ -350,7 +374,7 @@ void GamePlay::doNetworkNextPlayer(QVariantMap aMsg)
                 exchangeLetter(aMsg["letter"+QString::number(i)].toInt());
 
         if (m_pRackModel->rackSize() == m_pMoves.last()->letterCount())
-            m_pMoves.last()->setBonus( m_nScrabbleBonus, true );
+            m_pMoves.last()->setBonus( scrabbleBonusFor(m_pMoves.last()->letterCount()), true );
     }
 
     // check move if !isLoading and !wcChallenge; nextPlayer is done in doNetworkAnswer()
@@ -636,4 +660,38 @@ void GamePlay::doNetworkLogin(QVariantMap aMsg)
 void GamePlay::syncCambioSecco()
 {
     emit onSend(network::nwCambioSecco, "group", "");
+}
+
+// FISF 4.11 in network games: the resigning player asks, the opponent agrees or not,
+// then every client of the group applies the same final scores
+void GamePlay::doNetworkResign(QVariantMap aMsg)
+{
+    if (!m_bIsRunning || !m_pNetwork)
+        return;
+    const QString sender = aMsg["Sender"].toString();
+    const QString local = m_pNetwork->localPlayerName();
+    if (aMsg["Step"].toString() == QLatin1String("ask")) {
+        if (sender == local)
+            return; // own request, sent back by the server
+        QMessageBox msgBox;
+        msgBox.setWindowTitle("Scrabble3D");
+        msgBox.setText(tr("%1 resigns.").arg(sender));
+        msgBox.setInformativeText(tr("%1, do you agree?").arg(local));
+        msgBox.setIcon(QMessageBox::Question);
+        msgBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        const bool agree = msgBox.exec() == QMessageBox::Yes;
+        emit onSend(network::nwResign, "group",
+                    QStringLiteral("Step=answer\aLoser=") + sender + QStringLiteral("\aAnswer=") + (agree ? "true" : "false"));
+        return;
+    }
+    if (aMsg["Step"].toString() == QLatin1String("answer")) {
+        const QString loser = aMsg["Loser"].toString();
+        if (aMsg["Answer"].toString() != QLatin1String("true")) {
+            m_pMsgModel->addMessage(tr("%1 does not agree: the game continues.").arg(sender));
+            return;
+        }
+        const int nLoser = int(m_lPlayerNames.indexOf(loser));
+        if (nLoser >= 0)
+            finishResign(uint(nLoser));
+    }
 }
